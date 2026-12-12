@@ -30,6 +30,8 @@
   table { width: 100%; border-collapse: collapse; background: #fff; font-size: 14px; }
   th, td { border: 1px solid #d5d5ce; padding: 6px 8px; text-align: left; }
   [hidden] { display: none !important; }
+  #people { margin-bottom: 16px; }
+  #people button { padding: 6px 10px; font-size: 13px; border: 0; border-radius: 6px; background: #1f5c46; color: #fff; }
 </style>
 </head>
 <body>
@@ -62,6 +64,7 @@
     <input id="pin" type="password" inputmode="numeric">
     <button class="main" id="show">List dikhao</button>
     <div id="listMsg" role="status" class="totals"></div>
+    <div class="scroll"><table id="people"></table></div>
     <div class="scroll"><table id="table"></table></div>
     <button class="main" id="pdf" hidden>PDF download karo</button>
   </section>
@@ -71,7 +74,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script>
   const $ = id => document.getElementById(id);
-  let rate = 50, current = null, allRows = [], timer;
+  let rate = 50, current = null, allRows = [], people = [], shownPin = '', timer;
 
   // Apps Script ka /exec link. Login/cookies nahi bhejte, isliye /u/3 wali dikkat nahi aati.
   const API = 'https://script.google.com/macros/s/AKfycbyEmaYaNFx-Rgmnq1Fy9-Lyh_iqjZ1xSQXzTTMjIbRJB6skokZ4r6-mqBQDAHTQFuA/exec';
@@ -175,16 +178,13 @@
 
   function summary(rows) {
     let paid = 0, pending = 0;
-    const by = {};
-    rows.forEach(r => r.seats.forEach((s, i) => {
+    rows.forEach(r => r.seats.forEach(s => {
       if (s === '-') return;
-      if (!s) return pending++;
-      paid++;
-      const who = r.by[i] || '?';
-      by[who] = (by[who] || 0) + rate;
+      if (s) paid++; else pending++;
     }));
-    return { paid, pending, by };
+    return { paid, pending };
   }
+  const myTotal = () => people.reduce((n, p) => n + p.given, 0);
   const roomTotal = r => r.seats.filter(s => s && s !== '-').length * rate;
   const cell = s => s || 'baaki';
 
@@ -197,23 +197,47 @@
     });
   }
 
+  function render(data) {
+    allRows = data.rows;
+    people = data.people;
+    $('table').innerHTML = $('people').innerHTML = '';
+    $('pdf').hidden = true;
+    if (!allRows.length && !people.length) return say($('listMsg'), 'Abhi koi entry nahi hai.', 'totals');
+    const s = summary(allRows);
+    say($('listMsg'), '', 'totals');
+    [allRows.length + ' room, ' + s.paid + ' person ne diye: ₹' + s.paid * rate,
+     s.pending + ' person baaki: ₹' + s.pending * rate,
+     'Mere paas aaya: ₹' + myTotal()
+    ].forEach(t => { const d = document.createElement('div'); d.textContent = t; $('listMsg').appendChild(d); });
+
+    addRow($('people'), ['Collector', 'Uske paas', ''], 'th');
+    people.forEach(p => {
+      addRow($('people'), [p.name, '₹' + p.left, '']);
+      if (p.left <= 0) return;
+      const btn = document.createElement('button');
+      btn.textContent = 'Paise mil gaye';
+      btn.onclick = () => {
+        if (!confirm(p.name + ' se ₹' + p.left + ' mil gaye?')) return;
+        $('people').querySelectorAll('button').forEach(x => x.disabled = true);
+        call('settle', { pin: shownPin, name: p.name, amount: p.left })
+          .then(render)
+          .catch(e => say($('listMsg'), e.message, 'err totals'));
+      };
+      $('people').rows[$('people').rows.length - 1].cells[2].appendChild(btn);
+    });
+
+    addRow($('table'), ['Room', '1', '2', '3', '4', '₹'], 'th');
+    allRows.forEach(r => addRow($('table'), [r.room, ...r.seats.map(cell), roomTotal(r)]));
+    $('pdf').hidden = false;
+  }
+
   $('show').onclick = () => {
     say($('listMsg'), 'Load ho raha hai...', 'totals');
-    $('table').innerHTML = '';
+    $('table').innerHTML = $('people').innerHTML = '';
     $('pdf').hidden = true;
-    call('getAll', $('pin').value).then(rows => {
-      allRows = rows;
-      if (!rows.length) return say($('listMsg'), 'Abhi koi entry nahi hai.', 'totals');
-      const s = summary(rows);
-      say($('listMsg'), '', 'totals');
-      [rows.length + ' room, ' + s.paid + ' person ne diye: ₹' + s.paid * rate,
-       s.pending + ' person baaki: ₹' + s.pending * rate,
-       'Kiske paas kitna: ' + Object.entries(s.by).map(([k, v]) => k + ' ₹' + v).join(', ')
-      ].forEach(t => { const d = document.createElement('div'); d.textContent = t; $('listMsg').appendChild(d); });
-      addRow($('table'), ['Room', '1', '2', '3', '4', '₹'], 'th');
-      rows.forEach(r => addRow($('table'), [r.room, ...r.seats.map(cell), roomTotal(r)]));
-      $('pdf').hidden = false;
-    }).catch(e => say($('listMsg'), e.message, 'err totals'));
+    shownPin = $('pin').value;
+    call('getAll', shownPin).then(render)
+      .catch(e => say($('listMsg'), e.message, 'err totals'));
   };
 
   $('pdf').onclick = () => {
@@ -234,10 +258,12 @@
     });
     doc.autoTable({
       startY: doc.lastAutoTable.finalY + 8,
-      head: [['Collect kisne kiya', 'Rs']],
-      body: Object.entries(s.by),
+      head: [['Collector', 'Collect kiya', 'De diya', 'Uske paas']],
+      body: people.map(p => [p.name, p.collected, p.given, p.left]),
+      foot: [['Mere paas aaya', '', myTotal(), '']],
       theme: 'grid',
-      headStyles: { fillColor: [31, 92, 70] }
+      headStyles: { fillColor: [31, 92, 70] },
+      footStyles: { fillColor: [235, 235, 230], textColor: 20 }
     });
     doc.save('hostel-collection-' + date.replace(/\//g, '-') + '.pdf');
   };
