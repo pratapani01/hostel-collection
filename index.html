@@ -248,22 +248,13 @@
     doc.setFontSize(16);
     doc.text('Hostel Collection - ' + date, 14, 16);
     doc.setFontSize(11);
-    doc.text('Jama: Rs ' + s.paid * rate + ' (' + s.paid + ' person)    Baaki: Rs ' + s.pending * rate + ' (' + s.pending + ' person)', 14, 24);
+    doc.text('Jama: Rs ' + s.paid * rate + ' (' + s.paid + ' person)', 14, 24);
     doc.autoTable({
       startY: 30,
       head: [['Room', 'Seat 1', 'Seat 2', 'Seat 3', 'Seat 4', 'Rs']],
       body: allRows.map(r => [r.room, ...r.seats.map(cell), roomTotal(r)]),
       theme: 'grid',
       headStyles: { fillColor: [31, 92, 70] }
-    });
-    doc.autoTable({
-      startY: doc.lastAutoTable.finalY + 8,
-      head: [['Collector', 'Collect kiya', 'De diya', 'Uske paas']],
-      body: people.map(p => [p.name, p.collected, p.given, p.left]),
-      foot: [['Mere paas aaya', '', myTotal(), '']],
-      theme: 'grid',
-      headStyles: { fillColor: [31, 92, 70] },
-      footStyles: { fillColor: [235, 235, 230], textColor: 20 }
     });
     doc.save('hostel-collection-' + date.replace(/\//g, '-') + '.pdf');
   };
